@@ -1,0 +1,11 @@
+{
+	"appId": "ao.jacacine.app",
+	"appName": "JacaCine",
+	"webDir": "dist",
+	"android": {
+		"allowMixedContent": true
+	},
+	"server": {
+		"androidScheme": "https"
+	}
+}

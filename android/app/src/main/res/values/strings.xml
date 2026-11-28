@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">JacaCine</string>
+    <string name="title_activity_main">JacaCine</string>
+    <string name="package_name">ao.jacacine.app</string>
+    <string name="custom_url_scheme">ao.jacacine.app</string>
+</resources>
