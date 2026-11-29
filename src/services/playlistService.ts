@@ -1,3 +1,4 @@
+import { Capacitor, CapacitorHttp } from '@capacitor/core'
 import type { Channel } from '../types/channel'
 import { parseM3U } from './m3uParser'
 
@@ -30,15 +31,24 @@ export async function getCached(): Promise<Cached | null> {
 }
 async function setCached(v: Cached) { try { await idb('readwrite', (s) => s.put(v, KEY)) } catch { /* cache é opcional */ } }
 
+function checkM3U(text: string): string {
+  if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Resposta não é uma lista M3U válida')
+  return text
+}
+
 async function download(url: string): Promise<string> {
+  // No Android (APK) usa a rede nativa: não depende de CORS nem do WebView.
+  if (Capacitor.isNativePlatform()) {
+    const r = await CapacitorHttp.get({ url, responseType: 'text', connectTimeout: 30000, readTimeout: 120000 })
+    if (r.status !== 200) throw new Error(`HTTP ${r.status}`)
+    return checkM3U(typeof r.data === 'string' ? r.data : String(r.data))
+  }
   const ctrl = new AbortController()
-  const t = setTimeout(() => ctrl.abort(), 45000)
+  const t = setTimeout(() => ctrl.abort(), 60000)
   try {
     const r = await fetch(url, { signal: ctrl.signal })
     if (!r.ok) throw new Error(`HTTP ${r.status}`)
-    const text = await r.text()
-    if (!text.trimStart().startsWith('#EXTM3U')) throw new Error('Resposta não é uma lista M3U válida')
-    return text
+    return checkM3U(await r.text())
   } finally { clearTimeout(t) }
 }
 
@@ -48,16 +58,14 @@ export interface LoadResult { channels: Channel[]; savedAt: number; fromCache: b
 export async function fetchPlaylist(force = false): Promise<LoadResult> {
   const cached = await getCached()
   if (!force && cached && Date.now() - cached.savedAt < TTL) return { ...cached, fromCache: true }
-  let text: string
-  try { text = await download(PLAYLIST_URL) } catch (e1) {
-    try { text = await download(PROXY_URL) } catch {
-      if (cached) return { ...cached, fromCache: true } // offline: mantém a última lista
-      throw new Error(
-        e1 instanceof DOMException && e1.name === 'AbortError'
-          ? 'O pedido demorou demasiado. Verifica a ligação e tenta novamente.'
-          : 'Não foi possível descarregar a lista de canais. Verifica a ligação à internet e tenta novamente.',
-      )
-    }
+  let text = ''
+  let lastErr = ''
+  for (const url of Capacitor.isNativePlatform() ? [PLAYLIST_URL] : [PLAYLIST_URL, PROXY_URL]) {
+    try { text = await download(url); break } catch (e) { lastErr = e instanceof Error ? e.message : String(e) }
+  }
+  if (!text) {
+    if (cached) return { ...cached, fromCache: true } // offline: mantém a última lista
+    throw new Error(`Não foi possível descarregar a lista de canais. Verifica a internet e tenta novamente. (${lastErr})`)
   }
   const channels = parseM3U(text)
   if (!channels.length) throw new Error('A lista foi descarregada, mas não contém canais válidos.')
